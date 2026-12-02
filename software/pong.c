@@ -75,10 +75,8 @@ void putdec(int v) {
   if (v < 0) { putchar('-'); v = -v; }
   if (v == 0) { putchar('0'); return; }
   while (v > 0) {
-    int q = 0;
-    while (v >= 10) { v -= 10; q++; }   // v becomes v%10, q becomes v/10
-    buf[i++] = (char)('0' + v);
-    v = q;
+    buf[i++] = (char)('0' + (v % 10));   // rv32im: hardware divide / mulhu
+    v /= 10;
   }
   while (i > 0) putchar(buf[--i]);
 }

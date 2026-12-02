@@ -265,7 +265,13 @@ module proc (
   wire is_ctrl = idex_cu_branch | idex_cu_jalr | idex_cu_jump;
   wire branchUnit_mispredict =
   	(is_ctrl	& (actualTaken != idex_branchPredictor_predict_taken)) |
-   	(~is_ctrl & idex_branchPredictor_predict_taken) |
+   	// A non-control instruction predicted taken (BTB hit on a PC that is no
+   	// longer a branch, e.g. self-modifying code). If it is a multi-cycle op
+   	// still busy in EX, wait: flushing now would kill it and the held PC would
+   	// drop the redirect. The redirect fires in the op's last (not-busy) cycle.
+   	// Only this term needs the gate (a control instruction is never busy), so
+   	// the target-compare chain on the critical path is untouched.
+   	(~is_ctrl & idex_branchPredictor_predict_taken & ~alubusy) |
   	(is_ctrl & (actualTaken & (pcBranchTarget != idex_branchPredictor_predict_target)));	// Check if actual signal is same as predicted signal
   assign pcInMuxSel = branchUnit_mispredict;
 
@@ -546,19 +552,7 @@ module proc (
         idex_branchPredictor_predict_taken  <= idex_branchPredictor_predict_taken;
         idex_branchPredictor_predict_target <= idex_branchPredictor_predict_target;
 
-        // Bubble EXMEM
-        exmem_pcPlus4                       <= 0;
-        exmem_cu_reg_write                  <= 0;
-        exmem_cu_mem_read                   <= 0;
-        exmem_cu_mem_write                  <= 0;
-        exmem_cu_wb_sel                     <= 0;
-        exmem_cu_branch                     <= 0;
-        exmem_cu_jump                       <= 0;
-        exmem_cu_jalr                       <= 0;
-        exmem_alu_out                       <= 0;
-        exmem_rd                            <= 0;
-        exmem_rdata2                        <= 0;
-        exmem_funct3                        <= 0;
+        // EX/MEM bubble is below, outside this chain
 
       end else begin
         ifid_pc <= pcout;
@@ -593,7 +587,22 @@ module proc (
         // idex_uses_rs2 <= cu_uses_rs2;
       end
 
-      if (!alubusy) begin
+      // EX/MEM depends only on alubusy, never on the flush/stall chain above,
+      // so it is written every cycle (no mispredict term on its enable).
+      if (alubusy) begin  // multi-cycle op held in EX: bubble downstream
+        exmem_pcPlus4      <= 0;
+        exmem_cu_reg_write <= 0;
+        exmem_cu_mem_read  <= 0;
+        exmem_cu_mem_write <= 0;
+        exmem_cu_wb_sel    <= 0;
+        exmem_cu_branch    <= 0;
+        exmem_cu_jump      <= 0;
+        exmem_cu_jalr      <= 0;
+        exmem_alu_out      <= 0;
+        exmem_rd           <= 0;
+        exmem_rdata2       <= 0;
+        exmem_funct3       <= 0;
+      end else begin
         exmem_pcPlus4 <= idex_pcPlus4;
         exmem_cu_reg_write <= idex_cu_reg_write;
         exmem_cu_mem_read <= idex_cu_mem_read;

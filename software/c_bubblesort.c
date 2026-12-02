@@ -31,10 +31,8 @@ void print_int(unsigned int n) {
   int i = 0;
   if (n == 0) { putchar('0'); return; }
   while (n > 0) {
-    unsigned int q = 0, rem = n;
-    while (rem >= 10) { rem -= 10; q++; }   // rem = n%10, q = n/10 by subtraction
-    buf[i++] = '0' + rem;
-    n = q;
+    buf[i++] = '0' + (n % 10);   // rv32im: gcc emits mulhu by a magic constant
+    n /= 10;
   }
   while (i > 0) putchar(buf[--i]);
 }

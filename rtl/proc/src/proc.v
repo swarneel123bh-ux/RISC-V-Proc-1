@@ -205,12 +205,17 @@ module proc (
   reg [31:0] exmem_alu_out;  // NEED DECLARED HERE
   reg [31:0] alusrca, alusrcb;
   reg [31:0] fwd_rdata1, fwd_rdata2;
+  // Value an instruction in MEM will write back. JAL/JALR write pc+4, not
+  // their ALU result (the jump target), so forward that. Loads never reach
+  // here: the HDU stalls load-use by one cycle so they forward via MEM/WB.
+  wire [31:0] exmem_fwd_data;  // assigned after the EX/MEM registers below
+
   always @(*) begin  // Choose forwarded rdata1
     fwd_rdata1 = idex_rdata1;  // Default REGFILE
     case (forwardingUnit_forwardA)
       2'b00: fwd_rdata1 = idex_rdata1;  // FROM REGFILE
       2'b01: fwd_rdata1 = wb_mux;  // FROM MEM STAGE
-      2'b10: fwd_rdata1 = exmem_alu_out;  // FROM EX STAGE
+      2'b10: fwd_rdata1 = exmem_fwd_data;  // FROM EX STAGE
     endcase
   end
   always @(*) begin  // Choose forwarded rdata2
@@ -218,7 +223,7 @@ module proc (
     case (forwardingUnit_forwardB)
       2'b00: fwd_rdata2 = idex_rdata2;  // FROM REGFILE
       2'b01: fwd_rdata2 = wb_mux;  // FROM MEM STAGE
-      2'b10: fwd_rdata2 = exmem_alu_out;  // FROM EX STAGE
+      2'b10: fwd_rdata2 = exmem_fwd_data;  // FROM EX STAGE
     endcase
   end
   always @(*) begin  // ALUSrcA Mux
@@ -274,6 +279,7 @@ module proc (
   reg exmem_cu_jalr;
   reg [31:0] exmem_rdata2;
   reg [2:0] exmem_funct3;
+  assign exmem_fwd_data = (exmem_cu_wb_sel == 2'b10) ? exmem_pcPlus4 : exmem_alu_out;
 
   // MEM Stage Stuff
   wire [3:0] memwrap_wstrb;

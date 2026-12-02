@@ -23,6 +23,8 @@
   bne  \reg, x30, fail
 .endm
 
+.include "asm_report.inc"
+
 .section .text.init
 .globl _start
 _start:
@@ -286,8 +288,6 @@ fail:
   li   x29, 0xBAD0BAD0
 
 done:
-  li   x1, 0xFFFDFFFC
-  li   x2, 0xC0DEDEAD
-  sw   x2, 0(x1)                  # proc_tb +halt_watch stops here
+  REPORT "M-ASM"                  # UART PASS/FAIL line + halt sentinel
 halt:
   j    halt

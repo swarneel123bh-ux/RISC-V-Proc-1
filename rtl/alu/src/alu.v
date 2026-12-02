@@ -31,29 +31,35 @@ module alu (
   localparam ALUOP_REMU = 5'b11111;  // Note: DIV for signed, DIVU for unsigned; same for REM
   // (funct3 distinguishes DIV vs REM)
 
-  // M extension instantiations
-  wire [31:0] multiplier_prod_lo;
-  wire [31:0] multiplier_prod_hi_s;
-  wire [31:0] multiplier_prod_hi_u;
-  wire [31:0] multiplier_prod_hi_su;
-  alu_mult multiplier (
-    .a         (alu_a),
-    .b         (alu_b),
-    .prod_lo   (multiplier_prod_lo),
-    .prod_hi_s (multiplier_prod_hi_s),
-    .prod_hi_u (multiplier_prod_hi_u),
-    .prod_hi_su(multiplier_prod_hi_su)
-  );
+  // ---------------- M extension ----------------
+  // MUL*: single-cycle, one signed 33x33 product (one DSP macro).
+  // DIV*/REM*: iterative divider behind a multi-cycle FSM:
+  // IDLE -> (start) WAITING -> (ready) DONE -> IDLE.
+  // alu_busy is high from the first cycle of a divide until DONE, which stalls
+  // the pipeline with the op held in EX (operands stable via ID/EX hold).
+  wire is_div = (aluop_ctrl == ALUOP_DIV) || (aluop_ctrl == ALUOP_DIVU) ||
+                (aluop_ctrl == ALUOP_REM) || (aluop_ctrl == ALUOP_REMU);
+  wire is_multicycle = is_div;
 
   localparam DIV_STATE_IDLE = 2'b00;
   localparam DIV_STATE_WAITING = 2'b01;
   localparam DIV_STATE_DONE = 2'b10;
   reg qsign, rsign;
   reg [1:0] div_state;
-  wire div_start = (div_state == DIV_STATE_IDLE) && (
-    aluop_ctrl == ALUOP_DIV || aluop_ctrl == ALUOP_DIVU || 
-    aluop_ctrl == ALUOP_REM || aluop_ctrl == ALUOP_REMU
+  wire div_start = (div_state == DIV_STATE_IDLE) && is_div;
+
+  // Multiplier: combinational. MUL uses the low half, which is the same for
+  // any signedness, so only MULH/MULHSU/MULHU need the sign flags.
+  wire [63:0] mul_product;
+  alu_mult multiplier (
+    .a       (alu_a),
+    .b       (alu_b),
+    .a_signed((aluop_ctrl == ALUOP_MULH) || (aluop_ctrl == ALUOP_MULHSU)),
+    .b_signed(aluop_ctrl == ALUOP_MULH),
+    .product (mul_product)
   );
+
+  // Divider: unsigned core, signs fixed up around it
   wire [31:0] div_quotient;
   wire [31:0] div_remainder;
   wire div_ready;
@@ -73,23 +79,17 @@ module alu (
     .dbz      (div_dbz)
   );
 
-  // Division module FSM
+
+  // Shared multi-cycle FSM
   always @(posedge clk or negedge rstb) begin
     if (!rstb) begin
       div_state <= DIV_STATE_IDLE;
       qsign <= 0;
       rsign <= 0;
     end else begin
-
-
       case (div_state)
         DIV_STATE_IDLE: begin
-          if (
-            aluop_ctrl == ALUOP_DIV  || 
-            aluop_ctrl == ALUOP_DIVU || 
-            aluop_ctrl == ALUOP_REM  ||
-            aluop_ctrl == ALUOP_REMU 
-          ) begin
+          if (is_multicycle) begin
             qsign <= is_signed_div & (alu_a[31] ^ alu_b[31]);
             rsign <= is_signed_div & alu_a[31];
             div_state <= DIV_STATE_WAITING;
@@ -122,10 +122,10 @@ module alu (
       ALUOP_SRA:    alu_out = $signed(alu_a) >>> alu_b[4:0];
       ALUOP_OR:     alu_out = alu_a | alu_b;
       ALUOP_AND:    alu_out = alu_a & alu_b;
-      ALUOP_MUL:    alu_out = multiplier_prod_lo;
-      ALUOP_MULH:   alu_out = multiplier_prod_hi_s;
-      ALUOP_MULHU:  alu_out = multiplier_prod_hi_u;
-      ALUOP_MULHSU: alu_out = multiplier_prod_hi_su;
+      ALUOP_MUL:    alu_out = mul_product[31:0];
+      ALUOP_MULH:   alu_out = mul_product[63:32];
+      ALUOP_MULHU:  alu_out = mul_product[63:32];
+      ALUOP_MULHSU: alu_out = mul_product[63:32];
       ALUOP_DIV:    alu_out = (qsign & ~div_dbz) ? -div_quotient : div_quotient;
       ALUOP_DIVU:   alu_out = div_quotient;
       ALUOP_REM:    alu_out = rsign ? -div_remainder : div_remainder;
@@ -135,11 +135,6 @@ module alu (
   end
 
   assign alu_zero = (alu_out == 0);
-  assign alu_busy = (div_state != DIV_STATE_DONE) && (
-    aluop_ctrl == ALUOP_DIV     ||
-	  aluop_ctrl == ALUOP_DIVU    ||
-	  aluop_ctrl == ALUOP_REM     ||
-	  aluop_ctrl == ALUOP_REMU
-  );
+  assign alu_busy = is_multicycle && (div_state != DIV_STATE_DONE);
 
 endmodule

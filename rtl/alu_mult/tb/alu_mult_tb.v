@@ -4,19 +4,23 @@ module alu_mult_tb;
 
   // Signals
   reg [31:0] a, b;
-  wire [31:0] mul_result;
-  wire [31:0] mulh_result;
-  wire [31:0] mulhu_result;
-  wire [31:0] mulhsu_result;
+  reg        a_signed, b_signed;
+  wire [63:0] product;
+  // One product port: each vector is run through the three sign modes in
+  // turn and the halves captured here, so the checks below are unchanged.
+  reg [31:0] mul_result;
+  reg [31:0] mulh_result;
+  reg [31:0] mulhu_result;
+  reg [31:0] mulhsu_result;
+  reg [31:0] mul_ss, mul_su;   // low half in the other modes (must equal MUL)
 
   // Instantiate the multiplier
   alu_mult uut (
     .a(a),
     .b(b),
-    .prod_lo(mul_result),       // MUL: lower 32 of unsigned*unsigned
-    .prod_hi_s(mulh_result),    // MULH: upper 32 of signed*signed
-    .prod_hi_u(mulhu_result),   // MULHU: upper 32 of unsigned*unsigned
-    .prod_hi_su(mulhsu_result)  // MULHSU: upper 32 of signed*unsigned
+    .a_signed(a_signed),
+    .b_signed(b_signed),
+    .product(product)
   );
 
   // Test vectors
@@ -34,9 +38,22 @@ module alu_mult_tb;
     input [7:0] test_num
   );
     begin
-      #1;  // Wait for combinational logic
+      a_signed = 1'b0; b_signed = 1'b0; #1;   // MUL, MULHU
+      mul_result   = product[31:0];
+      mulhu_result = product[63:32];
+      a_signed = 1'b1; b_signed = 1'b1; #1;   // MULH
+      mulh_result  = product[63:32];
+      mul_ss       = product[31:0];
+      a_signed = 1'b1; b_signed = 1'b0; #1;   // MULHSU
+      mulhsu_result = product[63:32];
+      mul_su        = product[31:0];
 
-      test_count = test_count + 4;
+      test_count = test_count + 5;
+
+      // MUL's low half must not depend on the sign mode
+      if (mul_ss === mul_result && mul_su === mul_result) pass_count = pass_count + 1;
+      else $display("  x MUL low half differs across sign modes: uu=%08h ss=%08h su=%08h",
+                    mul_result, mul_ss, mul_su);
 
       $display("\n[TEST %0d] a=0x%08h (%0d), b=0x%08h (%0d)",
                test_num, a_in, $signed(a_in), b_in, $signed(b_in));

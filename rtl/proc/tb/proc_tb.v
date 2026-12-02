@@ -78,23 +78,38 @@ module proc_tb();
   reg halt_watch = 0;
   integer cycles = 0;
   initial halt_watch = $test$plusargs("halt_watch");
+  // exit_() only waits for the UART TX *buffer* to empty, so the last byte or
+  // two are still on the wire when the sentinel is written. Latch the stats at
+  // the sentinel (so cycle counts are unaffected), then keep simulating for a
+  // few character times so the host console prints the tail of the output.
+  localparam integer DRAIN_CYCLES = 3 * 10 * SIM_DIV + 64;   // 3 chars x 10 bits
+  reg     halting = 1'b0;
+  integer drain = 0;
+  integer h_cycles, h_cyc, h_br, h_mp;
   always @(posedge clk) begin
   	cycles <= cycles + 1;
-    if (halt_watch &&
+    if (halt_watch && !halting &&
         uut.dataMem.addr  == 32'hFFFDFFFC &&
         uut.dataMem.wstrb == 4'b1111 &&
         uut.dataMem.wdata == 32'hC0DEDEAD) begin
-
+      halting  <= 1'b1;
+      drain    <= DRAIN_CYCLES;
+      h_cycles <= cycles;
+      h_cyc    <= uut.cyc_count;
+      h_br     <= uut.branch_count;
+      h_mp     <= uut.mispredict_count;
+    end
+    if (halting && drain > 0) drain <= drain - 1;
+    if (halting && drain == 1) begin
       $display("");
       $display("***PROGRAM EXITED ***");
-      $display("HALT cycle=%0d ***", cycles);
-      if (uut.branch_count == 0)
+      $display("HALT cycle=%0d ***", h_cycles);
+      if (h_br == 0)
         $display("cycles=%0d branches=0 mispredicts=%0d percentage_mispredicts=n/a",
-                 uut.cyc_count, uut.mispredict_count);
+                 h_cyc, h_mp);
       else
         $display("cycles=%0d branches=%0d mispredicts=%0d percentage_mispredicts=%0d%%",
-                 uut.cyc_count, uut.branch_count, uut.mispredict_count,
-                 (uut.mispredict_count * 100 / uut.branch_count));
+                 h_cyc, h_br, h_mp, (h_mp * 100 / h_br));
       // self-checking asm tests report through registers (e.g. m_ext_test.s)
       if (!$test$plusargs("noregs"))
         for (j = 0; j <= 31; j = j + 1)

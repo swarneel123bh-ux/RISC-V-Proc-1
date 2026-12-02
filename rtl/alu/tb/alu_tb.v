@@ -1,7 +1,7 @@
 // ============================================================
 // SCAFFOLDING — written by Claude, NOT swarneel's code.
-// ALU testbench: base ops + MUL* + multi-cycle DIV/DIVU/REM/REMU.
-// Divide protocol modelled like a stalled EX stage:
+// ALU testbench: base ops + single-cycle MUL* + multi-cycle DIV/DIVU/REM/REMU.
+// Multi-cycle protocol modelled like a stalled EX stage:
 //   op/operands held while alu_busy=1 AND across the edge
 //   that retires the op; next op applied after that edge.
 // Signed DIV/REM cases gated by SIGNED_DIV_ENABLED.
@@ -83,7 +83,7 @@ module alu_tb ();
     $finish;
   end endtask
 
-  // combinational op check; busy must stay low
+  // single-cycle op check (incl. MUL*); busy must stay low
   task chk(input [4:0] op, input [31:0] a, input [31:0] b,
            input [31:0] exp, input [80*8:1] name);
   begin
@@ -271,6 +271,17 @@ module alu_tb ();
       chkq(ALUOP_MULHSU, ra, rb, ref_su[63:32], "MULHSU");
     end
     $display("INFO MUL random sweep: 2000 vectors x 4 ops done");
+
+    // MUL straight after a divide retires, and a divide straight after a MUL:
+    // the multiply must be single-cycle (busy low) and must not start the divider
+    @(negedge clk); #1;
+    chk(ALUOP_MUL, 32'd12, 32'd12, 32'd144, "MUL (no busy)");
+    div_run(ALUOP_DIVU, 32'd144, 32'd5, 32'd28, "DIVU right after MUL", 0);
+    chk(ALUOP_MULH, 32'h80000000, 32'h80000000, 32'h40000000, "MULH right after DIVU");
+    @(negedge clk); #1;
+    div_run(ALUOP_REM,  32'hFFFFFFEC, 32'd3, 32'hFFFFFFFE, "REM after MULH", 0);
+    retire;
+    idle_check("no restart after MUL/DIV mix");
 
     // ================= DIVISION (multi-cycle) =================
     @(negedge clk); #1;

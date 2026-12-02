@@ -30,7 +30,7 @@ module data_mem(
 	localparam RAM_BYTES = 32'h8000;
 	wire is_uart  = (addr >= UARTBASE);
 	wire is_vram  = ((addr >= VRAMBASE) && (addr < UARTBASE));
-	wire is_ram   = ~(is_uart | is_vram);
+	wire is_ram   = (addr < RAM_BYTES);	// unmapped addresses: writes ignored, reads 0
 
 	reg sel_uart;
 	reg sel_vram;

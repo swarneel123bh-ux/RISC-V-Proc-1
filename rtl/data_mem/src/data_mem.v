@@ -1,9 +1,6 @@
 `timescale 1ns / 1ps
 
-module data_mem #(
-  parameter DEPTH_BYTES = 4096,                       // real allocation (bump as needed)
-  parameter INIT_FILE   = ""                          // "" = no preload )
-)(
+module data_mem(
 	// Proc side ports
 	input  wire        clk,
   input  wire        rstb,
@@ -30,6 +27,7 @@ module data_mem #(
 	localparam UARTBASE = 32'hFFFF0000;
 
 	// MMIO decode
+	localparam RAM_BYTES = 32'h8000;
 	wire is_uart  = (addr >= UARTBASE);
 	wire is_vram  = ((addr >= VRAMBASE) && (addr < UARTBASE));
 	wire is_ram   = ~(is_uart | is_vram);

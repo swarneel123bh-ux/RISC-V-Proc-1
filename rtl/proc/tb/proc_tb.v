@@ -95,6 +95,10 @@ module proc_tb();
         $display("cycles=%0d branches=%0d mispredicts=%0d percentage_mispredicts=%0d%%",
                  uut.cyc_count, uut.branch_count, uut.mispredict_count,
                  (uut.mispredict_count * 100 / uut.branch_count));
+      // self-checking asm tests report through registers (e.g. m_ext_test.s)
+      if (!$test$plusargs("noregs"))
+        for (j = 0; j <= 31; j = j + 1)
+          $display("x%0d = %08h", j, uut.registerfile.registers[j]);
       $finish;
     end
   end

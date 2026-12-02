@@ -51,7 +51,9 @@ DEPS := $(wildcard \
 	../unified_memory/src/unified_memory.v \
 	../vram/src/vram.v \
 	../branch_predictor/src/branch_predictor.v \
-	../uart/tb/uart_host.v)
+	../uart/tb/uart_host.v \
+	../alu_mult/src/alu_mult.v \
+	../div_iter/src/div_iter.v)
 TBENCH  := $(TB_DIR)/$(TB).v
 INCLUDE_PATHS :=  -I../instruction_mem/src \
                   -I../uart/src

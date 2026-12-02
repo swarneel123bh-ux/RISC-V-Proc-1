@@ -4,21 +4,22 @@ module alu_control_tb ();
   reg  [1:0] aluOp;
   reg  [2:0] funct3;
   reg  [6:0] funct7;
-  wire [3:0] alu_control_out;
+  wire [4:0] alu_control_out;
   integer    errors = 0;
 
   alu_control DUT (.aluOp(aluOp), .funct3(funct3), .funct7(funct7),
                    .alu_control_out(alu_control_out));
 
   // Base RV32I opcodes
-  localparam ALUOP_ADD=4'b0000, ALUOP_SUB=4'b0001, ALUOP_SLL=4'b0010,
-             ALUOP_SLT=4'b0011, ALUOP_SLTU=4'b0100, ALUOP_XOR=4'b0101,
-             ALUOP_SRL=4'b0110, ALUOP_SRA=4'b0111, ALUOP_OR=4'b1000,
-             ALUOP_AND=4'b1001;
+  localparam ALUOP_ADD=5'b00000, ALUOP_SUB=5'b00001, ALUOP_SLL=5'b00010,
+             ALUOP_SLT=5'b00011, ALUOP_SLTU=5'b00100, ALUOP_XOR=5'b00101,
+             ALUOP_SRL=5'b00110, ALUOP_SRA=5'b00111, ALUOP_OR=5'b01000,
+             ALUOP_AND=5'b01001;
 
-  // M extension opcodes (new)
-  localparam ALUOP_MUL=4'b1010, ALUOP_MULH=4'b1011, ALUOP_MULHU=4'b1100,
-             ALUOP_MULHSU=4'b1101, ALUOP_DIV=4'b1110, ALUOP_DIVU=4'b1111;
+  // M extension opcodes
+  localparam ALUOP_MUL=5'b01010, ALUOP_MULH=5'b01011, ALUOP_MULHU=5'b01100,
+             ALUOP_MULHSU=5'b01101, ALUOP_DIV=5'b01110, ALUOP_DIVU=5'b01111,
+             ALUOP_REM=5'b11110, ALUOP_REMU=5'b11111;
 
   // funct7 values
   localparam F7_ZERO = 7'b0000000;   // RV32I base
@@ -28,7 +29,7 @@ module alu_control_tb ();
   localparam F7_2047 = 7'b0111111;   // imm=2047
 
   task chk(input [1:0] ao, input [2:0] f3, input [6:0] f7,
-           input [3:0] exp, input [80*8:1] name);
+           input [4:0] exp, input [80*8:1] name);
   begin
     aluOp = ao; funct3 = f3; funct7 = f7; #1;
     if (alu_control_out !== exp) begin
@@ -73,8 +74,8 @@ module alu_control_tb ();
     chk(2'b10, 3'b011, F7_M, ALUOP_MULHU,  "MULHU");
     chk(2'b10, 3'b100, F7_M, ALUOP_DIV,    "DIV");
     chk(2'b10, 3'b101, F7_M, ALUOP_DIVU,   "DIVU");
-    chk(2'b10, 3'b110, F7_M, ALUOP_DIV,    "REM");
-    chk(2'b10, 3'b111, F7_M, ALUOP_DIVU,   "REMU");
+    chk(2'b10, 3'b110, F7_M, ALUOP_REM,    "REM");
+    chk(2'b10, 3'b111, F7_M, ALUOP_REMU,   "REMU");
 
     $display("=== aluOp=11 : OP-IMM (bit30 used ONLY for funct3=101) ===");
     chk(2'b11, 3'b000, F7_ZERO, ALUOP_ADD,  "ADDI +5");
@@ -89,6 +90,10 @@ module alu_control_tb ();
     chk(2'b11, 3'b101, F7_ALT,  ALUOP_SRA,  "SRAI");
     chk(2'b11, 3'b110, F7_M1,   ALUOP_OR,   "ORI -1   (bit30=1!)");
     chk(2'b11, 3'b111, F7_M1,   ALUOP_AND,  "ANDI -1  (bit30=1!)");
+    // OP-IMM whose imm[11:5] happens to equal 0000001 must NOT decode as M
+    chk(2'b11, 3'b000, F7_M,    ALUOP_ADD,  "ADDI 32 (imm=f7_M)");
+    chk(2'b11, 3'b100, F7_M,    ALUOP_XOR,  "XORI 32 (imm=f7_M)");
+    chk(2'b11, 3'b110, F7_M,    ALUOP_OR,   "ORI 32  (imm=f7_M)");
 
     $display("=== Latch check: prime, then feed X input ===");
     chk(2'b10, 3'b111, F7_ZERO, ALUOP_AND, "prime with AND");

@@ -1,117 +1,145 @@
 `timescale 1ns / 1ps
 module alu (
-	input clk, rstb,
-	input [3:0] aluop_ctrl,
-	input [31:0] alu_a, alu_b,
-	output reg [31:0] alu_out,
-	output alu_zero, alu_busy
+  input clk,
+  input rstb,
+  input [4:0] aluop_ctrl,
+  input [31:0] alu_a,
+  input [31:0] alu_b,
+  output reg [31:0] alu_out,
+  output alu_zero,
+  output alu_busy
 );
 
-	// All Outputs from alu_control
-	localparam ALUOP_ADD 		= 4'b0000;
-	localparam ALUOP_SUB 		= 4'b0001;
-	localparam ALUOP_SLL 		= 4'b0010;
-	localparam ALUOP_SLT 		= 4'b0011;
-	localparam ALUOP_SLTU 	= 4'b0100;
-	localparam ALUOP_XOR 		= 4'b0101;
-	localparam ALUOP_SRL 		= 4'b0110;
-	localparam ALUOP_SRA 		= 4'b0111;
-	localparam ALUOP_OR 		= 4'b1000;
-	localparam ALUOP_AND 		= 4'b1001;
-	localparam ALUOP_MUL 		= 4'b1010;
-	localparam ALUOP_MULH 	= 4'b1011;
-	localparam ALUOP_MULHU 	= 4'b1100;
-	localparam ALUOP_MULHSU = 4'b1101;
-	localparam ALUOP_DIV 		= 4'b1110;
-	localparam ALUOP_DIVU 	= 4'b1111;
-	// (funct3 distinguishes DIV vs REM)
+  // All Outputs from alu_control
+  localparam ALUOP_ADD = 5'b00000;
+  localparam ALUOP_SUB = 5'b00001;
+  localparam ALUOP_SLL = 5'b00010;
+  localparam ALUOP_SLT = 5'b00011;
+  localparam ALUOP_SLTU = 5'b00100;
+  localparam ALUOP_XOR = 5'b00101;
+  localparam ALUOP_SRL = 5'b00110;
+  localparam ALUOP_SRA = 5'b00111;
+  localparam ALUOP_OR = 5'b01000;
+  localparam ALUOP_AND = 5'b01001;
+  localparam ALUOP_MUL = 5'b01010;
+  localparam ALUOP_MULH = 5'b01011;
+  localparam ALUOP_MULHU = 5'b01100;
+  localparam ALUOP_MULHSU = 5'b01101;
+  localparam ALUOP_DIV = 5'b01110;
+  localparam ALUOP_DIVU = 5'b01111;  // Note: DIV for signed, DIVU for unsigned; same for REM
+  localparam ALUOP_REM = 5'b11110;
+  localparam ALUOP_REMU = 5'b11111;  // Note: DIV for signed, DIVU for unsigned; same for REM
+  // (funct3 distinguishes DIV vs REM)
 
-	// M extension instantiations
-	wire [31:0] multiplier_prod_lo;
-	wire [31:0] multiplier_prod_hi_s;
-	wire [31:0] multiplier_prod_hi_u;
-	wire [31:0] multiplier_prod_hi_su;
-	alu_mult multiplier (
-		.a         (alu_a),
-		.b         (alu_b),
-		.prod_lo   (multiplier_prod_lo),
-		.prod_hi_s (multiplier_prod_hi_s),
-		.prod_hi_u (multiplier_prod_hi_u),
-		.prod_hi_su(multiplier_prod_hi_su)
-	);
+  // M extension instantiations
+  wire [31:0] multiplier_prod_lo;
+  wire [31:0] multiplier_prod_hi_s;
+  wire [31:0] multiplier_prod_hi_u;
+  wire [31:0] multiplier_prod_hi_su;
+  alu_mult multiplier (
+    .a         (alu_a),
+    .b         (alu_b),
+    .prod_lo   (multiplier_prod_lo),
+    .prod_hi_s (multiplier_prod_hi_s),
+    .prod_hi_u (multiplier_prod_hi_u),
+    .prod_hi_su(multiplier_prod_hi_su)
+  );
 
-	localparam DIV_STATE_IDLE = 2'b00;
-	localparam DIV_STATE_WAITING = 2'b01;
-	localparam DIV_STATE_DONE = 2'b10;
-	reg [1:0] div_state;
-	wire div_start = (div_state == DIV_STATE_IDLE) && ((aluop_ctrl == ALUOP_DIV) || aluop_ctrl == ALUOP_DIVU);
-	wire [31:0] div_quotient;
-	wire [31:0] div_remainder;
-	wire div_ready;
-	wire div_dbz;
-	div_iter div_iter (
-		.clk      (clk),
-		.rstb     (rstb),
-		.start    (div_start),
-		.dividend (alu_a),
-		.divisor  (alu_b),
-		.quotient (div_quotient),
-		.remainder(div_remainder),
-		.ready    (div_ready),
-		.dbz      (div_dbz)
-	);
+  localparam DIV_STATE_IDLE = 2'b00;
+  localparam DIV_STATE_WAITING = 2'b01;
+  localparam DIV_STATE_DONE = 2'b10;
+  reg qsign, rsign;
+  reg [1:0] div_state;
+  wire div_start = (div_state == DIV_STATE_IDLE) && (
+    aluop_ctrl == ALUOP_DIV || aluop_ctrl == ALUOP_DIVU || 
+    aluop_ctrl == ALUOP_REM || aluop_ctrl == ALUOP_REMU
+  );
+  wire [31:0] div_quotient;
+  wire [31:0] div_remainder;
+  wire div_ready;
+  wire div_dbz;
+  wire is_signed_div = (aluop_ctrl == ALUOP_DIV) || (aluop_ctrl == ALUOP_REM);
+  wire [31:0] div_a = (is_signed_div & alu_a[31]) ? -alu_a : alu_a;
+  wire [31:0] div_b = (is_signed_div & alu_b[31]) ? -alu_b : alu_b;
+  div_iter div_iter (
+    .clk      (clk),
+    .rstb     (rstb),
+    .start    (div_start),
+    .dividend (div_a),
+    .divisor  (div_b),
+    .quotient (div_quotient),
+    .remainder(div_remainder),
+    .ready    (div_ready),
+    .dbz      (div_dbz)
+  );
 
-	// Division module FSM
-	always @(posedge clk or negedge rstb) begin
-		if (!rstb) begin
-			div_state <= DIV_STATE_IDLE;
-		end else begin
-			case (div_state)
-				DIV_STATE_IDLE: begin
-					if (aluop_ctrl == ALUOP_DIV || aluop_ctrl == ALUOP_DIVU) begin
-						div_state <= DIV_STATE_WAITING;
-					end
-				end
+  // Division module FSM
+  always @(posedge clk or negedge rstb) begin
+    if (!rstb) begin
+      div_state <= DIV_STATE_IDLE;
+      qsign <= 0;
+      rsign <= 0;
+    end else begin
 
-				DIV_STATE_WAITING: begin
-					if (div_ready) div_state <= DIV_STATE_DONE;
-					else div_state <= DIV_STATE_WAITING;
-				end
 
-				DIV_STATE_DONE: begin
-					div_state <= DIV_STATE_IDLE;
-				end
+      case (div_state)
+        DIV_STATE_IDLE: begin
+          if (
+            aluop_ctrl == ALUOP_DIV  || 
+            aluop_ctrl == ALUOP_DIVU || 
+            aluop_ctrl == ALUOP_REM  ||
+            aluop_ctrl == ALUOP_REMU 
+          ) begin
+            qsign <= is_signed_div & (alu_a[31] ^ alu_b[31]);
+            rsign <= is_signed_div & alu_a[31];
+            div_state <= DIV_STATE_WAITING;
+          end
+        end
 
-				default: div_state <= DIV_STATE_IDLE;
-			endcase
-		end
-	end
+        DIV_STATE_WAITING: begin
+          if (div_ready) div_state <= DIV_STATE_DONE;
+          else div_state <= DIV_STATE_WAITING;
+        end
 
-	always @(*) begin
-		case (aluop_ctrl)
-			ALUOP_ADD 		: begin alu_out = alu_a + alu_b; end
-			ALUOP_SUB 		: begin alu_out = alu_a - alu_b; end
-			ALUOP_SLL 		: begin alu_out = alu_a << alu_b[4:0]; end
-			ALUOP_SLT 		: begin alu_out = ($signed(alu_a) < $signed(alu_b)) ? 32'd1 : 32'd0; end
-			ALUOP_SLTU 		: begin alu_out = (alu_a < alu_b) ? 32'd1 : 32'd0;end
-			ALUOP_XOR 		: begin alu_out = alu_a ^ alu_b; end
-			ALUOP_SRL 		: begin alu_out = alu_a >> alu_b[4:0]; end
-			ALUOP_SRA 		: begin alu_out = $signed(alu_a) >>> alu_b[4:0]; end
-			ALUOP_OR 			: begin alu_out = alu_a | alu_b; end
-			ALUOP_AND 		: begin alu_out = alu_a & alu_b; end
-			ALUOP_MUL 		: begin alu_out = multiplier_prod_lo; end
-			ALUOP_MULH 		: begin alu_out = multiplier_prod_hi_s; end
-			ALUOP_MULHU 	: begin alu_out = multiplier_prod_hi_u; end
-			ALUOP_MULHSU 	: begin alu_out = multiplier_prod_hi_su; end
-			ALUOP_DIV 		: begin alu_out = div_quotient; end
-			ALUOP_DIVU 		: begin alu_out = div_quotient; end
-			default: begin alu_out = 32'h0; end
-		endcase
-	end
+        DIV_STATE_DONE: begin
+          div_state <= DIV_STATE_IDLE;
+        end
 
-	assign alu_zero = (alu_out == 0);
-	assign alu_busy =
-	((aluop_ctrl == ALUOP_DIV) && (div_state != DIV_STATE_DONE))
-	|| ((aluop_ctrl == ALUOP_DIVU) && (div_state != DIV_STATE_DONE));
+        default: div_state <= DIV_STATE_IDLE;
+      endcase
+    end
+  end
+
+  always @(*) begin
+    case (aluop_ctrl)
+      ALUOP_ADD:    alu_out = alu_a + alu_b;
+      ALUOP_SUB:    alu_out = alu_a - alu_b;
+      ALUOP_SLL:    alu_out = alu_a << alu_b[4:0];
+      ALUOP_SLT:    alu_out = ($signed(alu_a) < $signed(alu_b)) ? 32'd1 : 32'd0;
+      ALUOP_SLTU:   alu_out = (alu_a < alu_b) ? 32'd1 : 32'd0;
+      ALUOP_XOR:    alu_out = alu_a ^ alu_b;
+      ALUOP_SRL:    alu_out = alu_a >> alu_b[4:0];
+      ALUOP_SRA:    alu_out = $signed(alu_a) >>> alu_b[4:0];
+      ALUOP_OR:     alu_out = alu_a | alu_b;
+      ALUOP_AND:    alu_out = alu_a & alu_b;
+      ALUOP_MUL:    alu_out = multiplier_prod_lo;
+      ALUOP_MULH:   alu_out = multiplier_prod_hi_s;
+      ALUOP_MULHU:  alu_out = multiplier_prod_hi_u;
+      ALUOP_MULHSU: alu_out = multiplier_prod_hi_su;
+      ALUOP_DIV:    alu_out = (qsign & ~div_dbz) ? -div_quotient : div_quotient;
+      ALUOP_DIVU:   alu_out = div_quotient;
+      ALUOP_REM:    alu_out = rsign ? -div_remainder : div_remainder;
+      ALUOP_REMU:   alu_out = div_remainder;
+      default:      alu_out = 32'h0;
+    endcase
+  end
+
+  assign alu_zero = (alu_out == 0);
+  assign alu_busy = (div_state != DIV_STATE_DONE) && (
+    aluop_ctrl == ALUOP_DIV     ||
+	  aluop_ctrl == ALUOP_DIVU    ||
+	  aluop_ctrl == ALUOP_REM     ||
+	  aluop_ctrl == ALUOP_REMU
+  );
 
 endmodule

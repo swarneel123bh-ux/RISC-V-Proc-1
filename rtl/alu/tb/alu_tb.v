@@ -1,17 +1,16 @@
 // ============================================================
 // SCAFFOLDING — written by Claude, NOT swarneel's code.
-// ALU testbench: base ops + MUL* + multi-cycle DIV/DIVU.
+// ALU testbench: base ops + MUL* + multi-cycle DIV/DIVU/REM/REMU.
 // Divide protocol modelled like a stalled EX stage:
 //   op/operands held while alu_busy=1 AND across the edge
 //   that retires the op; next op applied after that edge.
-// REM/REMU not tested (no opcode yet).
-// Signed DIV cases gated by SIGNED_DIV_ENABLED.
+// Signed DIV/REM cases gated by SIGNED_DIV_ENABLED.
 // ============================================================
 `timescale 1ns / 1ps
 
 module alu_tb ();
   reg         clk = 1'b0, rstb = 1'b0;
-  reg  [3:0]  aluop_ctrl = 4'b0000;
+  reg  [4:0]  aluop_ctrl = 5'b00000;
   reg  [31:0] alu_a = 32'd0, alu_b = 32'd0;
   wire [31:0] alu_out;
   wire        alu_zero, alu_busy;
@@ -22,8 +21,8 @@ module alu_tb ();
 
   localparam DIV_TIMEOUT = 100;
 
-  // TEMP: set to 1 once the signed wrapper lands
-  localparam SIGNED_DIV_ENABLED = 0;
+  // signed DIV/REM implemented in alu.v
+  localparam SIGNED_DIV_ENABLED = 1;
 
   alu DUT (.clk(clk), .rstb(rstb), .aluop_ctrl(aluop_ctrl),
            .alu_a(alu_a), .alu_b(alu_b),
@@ -31,12 +30,13 @@ module alu_tb ();
 
   always #5 clk = ~clk;
 
-  localparam ALUOP_ADD=4'b0000, ALUOP_SUB=4'b0001, ALUOP_SLL=4'b0010,
-             ALUOP_SLT=4'b0011, ALUOP_SLTU=4'b0100, ALUOP_XOR=4'b0101,
-             ALUOP_SRL=4'b0110, ALUOP_SRA=4'b0111, ALUOP_OR=4'b1000,
-             ALUOP_AND=4'b1001, ALUOP_MUL=4'b1010, ALUOP_MULH=4'b1011,
-             ALUOP_MULHU=4'b1100, ALUOP_MULHSU=4'b1101,
-             ALUOP_DIV=4'b1110, ALUOP_DIVU=4'b1111;
+  localparam ALUOP_ADD=5'b00000, ALUOP_SUB=5'b00001, ALUOP_SLL=5'b00010,
+             ALUOP_SLT=5'b00011, ALUOP_SLTU=5'b00100, ALUOP_XOR=5'b00101,
+             ALUOP_SRL=5'b00110, ALUOP_SRA=5'b00111, ALUOP_OR=5'b01000,
+             ALUOP_AND=5'b01001, ALUOP_MUL=5'b01010, ALUOP_MULH=5'b01011,
+             ALUOP_MULHU=5'b01100, ALUOP_MULHSU=5'b01101,
+             ALUOP_DIV=5'b01110, ALUOP_DIVU=5'b01111,
+             ALUOP_REM=5'b11110, ALUOP_REMU=5'b11111;
 
   // RISC-V spec reference for DIV/DIVU (truncates toward zero)
   function [31:0] ref_div(input [31:0] a, input [31:0] b, input sgn);
@@ -57,6 +57,25 @@ module alu_tb ();
     end
   endfunction
 
+  // RISC-V spec reference for REM/REMU (sign follows dividend)
+  function [31:0] ref_rem(input [31:0] a, input [31:0] b, input sgn);
+    reg [31:0] ma, mb, rm;
+    begin
+      if (b == 32'd0)
+        ref_rem = a;
+      else if (!sgn)
+        ref_rem = a % b;
+      else if (a == 32'h80000000 && b == 32'hFFFFFFFF)
+        ref_rem = 32'd0;
+      else begin
+        ma = a[31] ? -a : a;
+        mb = b[31] ? -b : b;
+        rm = ma % mb;
+        ref_rem = a[31] ? -rm : rm;
+      end
+    end
+  endfunction
+
   task report;
   begin
     if (errors == 0) $display("\nRESULT: PASS");
@@ -65,7 +84,7 @@ module alu_tb ();
   end endtask
 
   // combinational op check; busy must stay low
-  task chk(input [3:0] op, input [31:0] a, input [31:0] b,
+  task chk(input [4:0] op, input [31:0] a, input [31:0] b,
            input [31:0] exp, input [80*8:1] name);
   begin
     aluop_ctrl = op; alu_a = a; alu_b = b; #1;
@@ -77,7 +96,7 @@ module alu_tb ();
       $display("PASS %-24s a=%08h b=%08h -> %08h", name, a, b, alu_out);
   end endtask
 
-  task chkq(input [3:0] op, input [31:0] a, input [31:0] b,
+  task chkq(input [4:0] op, input [31:0] a, input [31:0] b,
             input [31:0] exp, input [8*8:1] name);
   begin
     aluop_ctrl = op; alu_a = a; alu_b = b; #1;
@@ -88,7 +107,7 @@ module alu_tb ();
     end
   end endtask
 
-  task chkz(input [3:0] op, input [31:0] a, input [31:0] b,
+  task chkz(input [4:0] op, input [31:0] a, input [31:0] b,
             input exp_z, input [80*8:1] name);
   begin
     aluop_ctrl = op; alu_a = a; alu_b = b; #1;
@@ -104,7 +123,7 @@ module alu_tb ();
   // then holds it across the edge that retires it (pipeline advances
   // there). Returns just after that edge with op STILL applied; caller
   // must call retire() or issue the next op immediately.
-  task div_run(input [3:0] op, input [31:0] a, input [31:0] b,
+  task div_run(input [4:0] op, input [31:0] a, input [31:0] b,
                input [31:0] exp, input [80*8:1] name, input quiet);
   begin
     aluop_ctrl = op; alu_a = a; alu_b = b; #1;
@@ -290,6 +309,34 @@ module alu_tb ();
       div_run(ALUOP_DIV, 32'h80000000, 32'hFFFFFFFF, 32'h80000000, "DIV overflow", 0); retire;
     end
 
+    // REMU directed
+    div_run(ALUOP_REMU, 32'd20, 32'd3, 32'd2, "REMU 20%3", 0); retire;
+    div_run(ALUOP_REMU, 32'd5, 32'd7, 32'd5, "REMU 5%7", 0); retire;
+    div_run(ALUOP_REMU, 32'd21, 32'd7, 32'd0, "REMU 21%7 exact", 0); retire;
+    div_run(ALUOP_REMU, 32'hFFFFFFFF, 32'd10, 32'd5, "REMU big%10", 0); retire;
+    div_run(ALUOP_REMU, 32'hFFFFFFEC, 32'd3, 32'd2, "REMU (-20)%3 uns", 0); retire;
+    div_run(ALUOP_REMU, 32'h80000000, 32'hFFFFFFFF, 32'h80000000, "REMU min%-1 uns", 0); retire;
+    div_run(ALUOP_REMU, 32'd1234, 32'd0, 32'd1234, "REMU x%0", 0); retire;
+    div_run(ALUOP_REMU, 32'd0, 32'd0, 32'd0, "REMU 0%0", 0); retire;
+
+    // REM: sign-agnostic cases (prove REM opcode reaches the divider)
+    div_run(ALUOP_REM, 32'd20, 32'd3, 32'd2, "REM 20%3", 0); retire;
+    div_run(ALUOP_REM, 32'hFFFFFFEC, 32'd0, 32'hFFFFFFEC, "REM x%0", 0); retire;
+
+    // REM: signed cases (sign follows dividend)
+    if (SIGNED_DIV_ENABLED) begin
+      div_run(ALUOP_REM, 32'hFFFFFFEC, 32'd3, 32'hFFFFFFFE, "REM -20%3", 0); retire;
+      div_run(ALUOP_REM, 32'd20, 32'hFFFFFFFD, 32'd2, "REM 20%-3", 0); retire;
+      div_run(ALUOP_REM, 32'hFFFFFFEC, 32'hFFFFFFFD, 32'hFFFFFFFE, "REM -20%-3", 0); retire;
+      div_run(ALUOP_REM, 32'hFFFFFFF9, 32'd2, 32'hFFFFFFFF, "REM -7%2", 0); retire;
+      div_run(ALUOP_REM, 32'h80000000, 32'hFFFFFFFF, 32'd0, "REM overflow", 0); retire;
+    end
+
+    // div then rem of same operands (what gcc emits for q=a/b; r=a%b)
+    div_run(ALUOP_DIVU, 32'd100, 32'd7, 32'd14, "DIVU+REMU pair: q", 0);
+    div_run(ALUOP_REMU, 32'd100, 32'd7, 32'd2,  "DIVU+REMU pair: r", 0);
+    retire;
+
     // back-to-back: second must not return first's result (stale ready)
     div_run(ALUOP_DIVU, 32'd100, 32'd7, 32'd14, "B2B #1", 0);
     div_run(ALUOP_DIVU, 32'd1000, 32'd10, 32'd100, "B2B #2 (stale?)", 0);
@@ -298,6 +345,11 @@ module alu_tb ();
     div_run(ALUOP_DIVU, 32'hFFFFFFEC, 32'd3, 32'h5555554E, "B2B #4 DIVU same ops", 0);
     retire;
     idle_check("no restart after B2B");
+
+    // comb op right after a remainder
+    div_run(ALUOP_REMU, 32'd10, 32'd4, 32'd2, "REM then ADD", 0);
+    chk(ALUOP_ADD, 32'd1, 32'd1, 32'd2, "ADD right after REM");
+    @(negedge clk); #1;
 
     // comb op right after a divide: must be single-cycle, busy low
     div_run(ALUOP_DIVU, 32'd9, 32'd3, 32'd3, "DIV then ADD", 0);
@@ -314,11 +366,15 @@ module alu_tb ();
         div_run(ALUOP_DIV, ra, rb, ref_div(ra, rb, 1'b1), "rand DIV", 1); retire;
       end
       div_run(ALUOP_DIVU, ra, rb, ref_div(ra, rb, 1'b0), "rand DIVU", 1); retire;
+      if (SIGNED_DIV_ENABLED) begin
+        div_run(ALUOP_REM, ra, rb, ref_rem(ra, rb, 1'b1), "rand REM", 1); retire;
+      end
+      div_run(ALUOP_REMU, ra, rb, ref_rem(ra, rb, 1'b0), "rand REMU", 1); retire;
     end
     if (SIGNED_DIV_ENABLED)
-      $display("INFO DIV random sweep: 300 vectors x DIV+DIVU done");
+      $display("INFO DIV random sweep: 300 vectors x DIV/DIVU/REM/REMU done");
     else
-      $display("INFO DIV random sweep: 300 vectors x DIVU done (signed DIV gated)");
+      $display("INFO DIV random sweep: 300 vectors x DIVU/REMU done (signed gated)");
     $display("INFO worst-case divide latency: %0d cycles", max_cyc);
 
     report;

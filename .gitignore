@@ -17,6 +17,7 @@ collect_rtl.sh
 
 # ---- private notes, not published ------------------------------------------
 HANDOFF*.md
+handoff_archive/
 *.patch
 
 # ---- OS / editor ------------------------------------------------------------

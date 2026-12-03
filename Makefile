@@ -86,6 +86,14 @@ endif
 	$(OBJCOPY) -O binary $(SW_DIR)/$(PROG).elf $(SW_DIR)/$(PROG).bin
 	python3 -c "d=open('$(SW_DIR)/$(PROG).bin','rb').read(); d+=b'\x00'*((-len(d))%4); open('$(ROM)','w').write('\n'.join(f'{int.from_bytes(d[i:i+4],\"little\"):08x}' for i in range(0,len(d),4))+'\n')"
 	@$(MAKE) --no-print-directory $(PROG_TARGET) PLUSARGS="$(PLUSARGS)"
+# ---- retirement-trace diff against Spike (harness, Claude-authored) --------
+#   make cosim PROG="c_bubblesort m_ext_ctest"     (names or paths to .elf)
+.PHONY: cosim
+cosim:
+ifndef PROG
+	$(error PROG not set. Usage: make cosim PROG="<name> [<name> ...]")
+endif
+	@tools/cosim/run_cosim.sh $(PROG)
 # ---- interactive VPI console -----------------------------------------------
 .PHONY: uart-console
 uart-console:

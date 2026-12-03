@@ -173,6 +173,37 @@ module proc_tb();
     end
   end
 
+  // ---- HARNESS: retirement trace for Spike diffing. Claude-authored, not mine. ----
+  // +trace=<file> writes one line per instruction retiring from WB, in the
+  // format tools/cosim/spike_proc prints (see tools/cosim/trace_diff.py):
+  //   PPPPPPPP | PPPPPPPP xN VVVVVVVV | PPPPPPPP xN VVVVVVVV @AAAAAAAA
+  // A WB slot holds a real instruction iff memwb_pcPlus4 != 0: every flush,
+  // stall and alubusy bubble zeroes pcPlus4. A device load (address outside
+  // RAM) carries @addr and is logged even with rd == 0; spike_proc replays
+  // those values. With +halt_watch the trace ends with the sentinel store.
+  integer trace_fd = 0;
+  reg     trace_done = 1'b0;
+  reg [8*256-1:0] trace_path;
+  initial if ($value$plusargs("trace=%s", trace_path)) trace_fd = $fopen(trace_path, "w");
+
+  wire [31:0] wb_pc      = uut.memwb_pcPlus4 - 32'd4;
+  wire        wb_valid   = (uut.memwb_pcPlus4 != 32'd0);
+  wire        wb_dev_ld  = (uut.memwb_cu_wb_sel == 2'b01) && (uut.memwb_alu_out >= 32'h8000);
+
+  always @(posedge clk) begin
+    if (trace_fd != 0 && rstb === 1'b1 && !trace_done && wb_valid) begin
+      if (wb_dev_ld)
+        $fdisplay(trace_fd, "%08h x%0d %08h @%08h", wb_pc, uut.memwb_rd, uut.wb_mux, uut.memwb_alu_out);
+      else if (uut.memwb_cu_reg_write && uut.memwb_rd != 0)
+        $fdisplay(trace_fd, "%08h x%0d %08h", wb_pc, uut.memwb_rd, uut.wb_mux);
+      else
+        $fdisplay(trace_fd, "%08h", wb_pc);
+    end
+    // `halting` rises at the edge where the sentinel store is in MEM; the
+    // store reaches WB one edge later and is the last line written.
+    if (halting) trace_done <= 1'b1;
+  end
+
   // Harness, Claude-suggested — not mine. Decision 17: only the low
   // IMEM_WORDS*4 bytes are fetchable; above it the fetch aliases back
   // into the mirror and the program appears to restart.

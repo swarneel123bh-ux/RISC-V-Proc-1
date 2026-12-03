@@ -1,7 +1,24 @@
+# ---- simulation and build outputs -----------------------------------------
 build/
-*.patch
-HANDOFF*.md
-*.py
-.*
+*.vvp
+*.vpi
+*.vcd
+*.fst
+
+# ---- generated from software/ sources (make prog, run_cosim, riscv-tests) --
+software/*.elf
+software/*.bin
+software/rom/program.hex
+rtl/*/src/imem_params.vh
+
+# ---- board flow: flattened copy of rtl/ made by collect_rtl.sh -------------
 gowin_src/
 collect_rtl.sh
+
+# ---- private notes, not published ------------------------------------------
+HANDOFF*.md
+*.patch
+
+# ---- OS / editor ------------------------------------------------------------
+.DS_Store
+__pycache__/

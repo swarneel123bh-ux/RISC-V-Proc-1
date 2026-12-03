@@ -23,7 +23,6 @@ WAVE := $(VCD_DIR)/$(TB).vcd
 .PHONY: all test run clean
 all: $(OUT)
 $(OUT): $(SOURCES) $(DEPS) $(TBENCH)
-	python3 ../../software/imem_depth.py ../../software/rom/program.hex --pow2 --out $(SRC_DIR)/imem_params.vh
 	@mkdir -p $(VVP_DIR) $(VCD_DIR)
 	$(IVERILOG) $(FLAGS) -I$(SRC_DIR) -o $@ $(SOURCES) $(DEPS) $(TBENCH)
 test: all

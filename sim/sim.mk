@@ -36,6 +36,8 @@ SOURCES := \
   $(RTL)/immdataext/src/immdataext.v \
   $(RTL)/cu/src/cu.v \
   $(RTL)/alu/src/alu.v \
+  $(RTL)/alu_mult/src/alu_mult.v \
+  $(RTL)/div_iter/src/div_iter.v \
   $(RTL)/alu_control/src/alu_control.v \
   $(RTL)/data_mem/src/data_mem.v \
   $(RTL)/uart/src/uart_rx.v \

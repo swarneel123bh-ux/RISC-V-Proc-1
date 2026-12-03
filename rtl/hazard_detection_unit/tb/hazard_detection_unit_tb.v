@@ -3,12 +3,14 @@
 module hazard_detection_unit_tb ();
   reg  [4:0] id_rs1, id_rs2, idex_rd;
   reg        idex_mem_read;
+  reg        uses_rs1, uses_rs2;   // from cu: does the ID instruction read rs1 / rs2
   wire       stall;
   integer    errors = 0;
 
   hazard_detection_unit DUT (
     .id_rs1(id_rs1), .id_rs2(id_rs2),
     .idex_rd(idex_rd), .idex_mem_read(idex_mem_read),
+    .uses_rs1(uses_rs1), .uses_rs2(uses_rs2),
     .stall(stall));
 
   task chk(input exp, input [80*8:1] name);
@@ -22,7 +24,7 @@ module hazard_detection_unit_tb ();
   end endtask
 
   task setup(input [4:0] rs1, input [4:0] rs2, input [4:0] rd, input ld);
-  begin id_rs1=rs1; id_rs2=rs2; idex_rd=rd; idex_mem_read=ld; end
+  begin id_rs1=rs1; id_rs2=rs2; idex_rd=rd; idex_mem_read=ld; uses_rs1=1; uses_rs2=1; end
   endtask
 
   initial begin
@@ -58,6 +60,15 @@ module hazard_detection_unit_tb ();
     setup(4, 1, 1, 1);   chk(1, "lw x1; add x3,x4,x1 -> stall");
     // lw x1,..; addi x3,x4,5  (no dep) -> no stall
     setup(4, 0, 1, 1);   chk(0, "lw x1; addi x3,x4,5 -> no stall");
+
+    // uses_rs*: a field that only looks like a register must not stall.
+    // lw x1; addi x3,x4,1 -- imm[4:0]=1 sits in the rs2 field, uses_rs2=0
+    setup(4, 1, 1, 1); uses_rs2 = 0;  chk(0, "lw x1; addi imm in rs2 field -> no stall");
+    // lw x1; lui x5,.. -- neither field is a source
+    setup(1, 1, 1, 1); uses_rs1 = 0; uses_rs2 = 0;
+                                      chk(0, "lw x1; lui (no sources) -> no stall");
+    // uses_rs1 only: lw x1; addi x3,x1,0 still stalls
+    setup(1, 0, 1, 1); uses_rs2 = 0;  chk(1, "lw x1; addi x3,x1,0 -> stall");
 
     if (errors == 0) $display("\nRESULT: PASS");
     else             $display("\nRESULT: FAIL (%0d errors)", errors);

@@ -104,16 +104,23 @@ module branch_predictor_tb;
     expect_pred("cold branch predicts NT", pt, 1'b0);
 
     // Branch @0x1000 target 0x1080. Reset counter=00. Train it TAKEN and
-    // watch it climb to a taken prediction. With YOUR table:
+    // watch it climb to a taken prediction. The RTL uses the saturating
+    // counter (J. Smith 1981; the Lee & Smith table it replaced is commented
+    // out in branch_predictor.v):
     //   00 --T--> 01 (still MSB=0, predicts NT)
-    //   01 --T--> 11 (MSB=1, predicts T)   <- becomes taken after 2 trains
+    //   01 --T--> 10 (MSB=1, predicts T)   <- becomes taken after 2 trains
+    //   10 --T--> 11
     do_update(32'h0000_1000, 1'b1, 32'h0000_1080);   // 00->01
     get_predict(32'h0000_1000, pt, ptg);
     expect_pred("after 1 taken (state 01) still NT", pt, 1'b0);
 
-    do_update(32'h0000_1000, 1'b1, 32'h0000_1080);   // 01->11
+    do_update(32'h0000_1000, 1'b1, 32'h0000_1080);   // 01->10
     get_predict(32'h0000_1000, pt, ptg);
-    expect_pred("after 2 taken (state 11) predicts T", pt, 1'b1);
+    expect_pred("after 2 taken (state 10) predicts T", pt, 1'b1);
+
+    do_update(32'h0000_1000, 1'b1, 32'h0000_1080);   // 10->11
+    get_predict(32'h0000_1000, pt, ptg);
+    expect_pred("after 3 taken (state 11) predicts T", pt, 1'b1);
 
     // Target must be recorded in the BTB
     if (ptg === 32'h0000_1080) begin
@@ -122,16 +129,15 @@ module branch_predictor_tb;
       fail = fail + 1; $display("[FAIL] BTB target = 0x%08h exp 0x00001080", ptg);
     end
 
-    // From 11, one NOT-taken. YOUR table says 11 --NT--> 10 (still MSB=1).
-    // (If your code sends 11--T-->01 etc, this reveals the mismatch.)
-    do_update(32'h0000_1000, 1'b0, 32'h0000_1080);   // 11->10 per your table
+    // From 11, one NOT-taken: 11 --NT--> 10 (still MSB=1).
+    do_update(32'h0000_1000, 1'b0, 32'h0000_1080);   // 11->10
     get_predict(32'h0000_1000, pt, ptg);
     expect_pred("11 then NT (state 10) still predicts T", pt, 1'b1);
 
-    // Another NOT-taken: 10 --NT--> 00 per your table -> predicts NT
-    do_update(32'h0000_1000, 1'b0, 32'h0000_1080);   // 10->00
+    // Another NOT-taken: 10 --NT--> 01 -> predicts NT
+    do_update(32'h0000_1000, 1'b0, 32'h0000_1080);   // 10->01
     get_predict(32'h0000_1000, pt, ptg);
-    expect_pred("10 then NT (state 00) predicts NT", pt, 1'b0);
+    expect_pred("10 then NT (state 01) predicts NT", pt, 1'b0);
 
     // Tag aliasing: a different PC with the SAME index but different tag must
     // MISS (not inherit the trained entry). idx uses pc[IDX_BITS+1:2]; adding

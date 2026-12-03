@@ -49,6 +49,7 @@ module data_mem_tb ();
   localparam R_RAM  = 2'd0;
   localparam R_VRAM = 2'd1;
   localparam R_UART = 2'd2;
+  localparam R_NONE = 2'd3;   // unmapped: no device strobed, reads 0 (strict is_ram, 2 Dec 2026)
 
   localparam ALL = 32'hFFFF_FFFF;
 
@@ -209,8 +210,8 @@ module data_mem_tb ();
          CTL_RESET, ALL, "UART after VRAM");
 
     //---- decode boundaries -------------------------------------------
-    beat(32'hFFFD_FFFF, 32'h0, 4'b0000, 1'b1, R_RAM,
-         32'hAAAA_FFFF, ALL, "just below VRAMBASE");
+    beat(32'hFFFD_FFFF, 32'h0, 4'b0000, 1'b1, R_NONE,
+         32'h0000_0000, ALL, "just below VRAMBASE (unmapped)");
     beat(VRAMBASE, 32'h0, 4'b0000, 1'b1, R_VRAM,
          32'hBBBB_0000, ALL, "VRAMBASE");
     beat(32'hFFFE_FFFF, 32'h0, 4'b0000, 1'b1, R_VRAM,

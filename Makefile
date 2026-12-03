@@ -66,7 +66,9 @@ RISCV   := riscv64-elf-gcc
 OBJCOPY := riscv64-elf-objcopy
 SW_DIR  := software
 ROM     := $(SW_DIR)/rom/program.hex
-ARCH    := -march=rv32i -mabi=ilp32
+# rv32im since Phase 2: C code using / and % has no libgcc to fall back on
+# (-nostdlib). For an rv32i baseline: make prog PROG=... ARCH="-march=rv32i -mabi=ilp32"
+ARCH    := -march=rv32im -mabi=ilp32
 LDFLAGS := -nostdlib -nostartfiles -Wl,-Ttext=0x0
 PROG_TARGET := rtl-proc-test          # flip to rtl-proc-run for headless
 .PHONY: prog
@@ -86,6 +88,10 @@ endif
 	$(OBJCOPY) -O binary $(SW_DIR)/$(PROG).elf $(SW_DIR)/$(PROG).bin
 	python3 -c "d=open('$(SW_DIR)/$(PROG).bin','rb').read(); d+=b'\x00'*((-len(d))%4); open('$(ROM)','w').write('\n'.join(f'{int.from_bytes(d[i:i+4],\"little\"):08x}' for i in range(0,len(d),4))+'\n')"
 	@$(MAKE) --no-print-directory $(PROG_TARGET) PLUSARGS="$(PLUSARGS)"
+# ---- everything, headless: unit tbs + riscv-tests + Spike diff -------------
+.PHONY: check
+check:
+	@tools/check.sh
 # ---- retirement-trace diff against Spike (harness, Claude-authored) --------
 #   make cosim PROG="c_bubblesort m_ext_ctest"     (names or paths to .elf)
 .PHONY: cosim
